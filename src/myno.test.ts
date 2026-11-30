@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { STYLE_PACKS } from "./studio/style-packs";
 import { SYNTAX_CATEGORIES, buildCombinedPresetsCss } from "./studio/syntax-presets";
 import { buildWechatThemeCss, getWechatPreviewTheme } from "./studio/themes";
-import { parseStyleConfig, exportStyleConfigBlob } from "./studio/config-manager";
+import { MAX_STYLE_CONFIG_CSS_BYTES, parseStyleConfig, exportStyleConfigBlob } from "./studio/config-manager";
 import { inlineItems, articleBlockMenu, articleInlineToolbar } from "./editor/article-menu";
 
 describe("myno syntax presets", () => {
@@ -27,17 +27,37 @@ describe("myno syntax presets", () => {
     // 未覆盖字段回落默认主题
     expect(theme.exportTheme.h2Color).toBeDefined();
   });
+
+  test("sanitizes single-property theme tokens in buildWechatThemeCss against CSS rule breakout", () => {
+    const theme = getWechatPreviewTheme("default", {
+      editorVars: { "--brand": "#111; } body { color: red; } </style><script>" },
+      exportTheme: {
+        bodyColor: "#222}\n.evil{display:none",
+        bodyFontSize: "16px; color: red;</STYLE>",
+      },
+    });
+    const css = buildWechatThemeCss(theme.editorVars, theme.exportTheme);
+    expect(css.toLowerCase()).not.toContain("</style");
+    // Exact 3 rule blocks (.milkdown .editor, footer, p) -> 3 opening and 3 closing braces
+    expect(css.match(/\{/g)?.length).toBe(3);
+    expect(css.match(/\}/g)?.length).toBe(3);
+    expect(css).not.toContain(".evil");
+  });
 });
 
 describe("myno style packs", () => {
-  test("defines curated style packs", () => {
-    expect(STYLE_PACKS.length).toBeGreaterThanOrEqual(6);
+  test("defines curated style packs with valid h2 and h3 syntax preset IDs", () => {
+    const h2Ids = new Set(SYNTAX_CATEGORIES.find((c) => c.key === "h2")!.presets.map((p) => p.id));
+    const h3Ids = new Set(SYNTAX_CATEGORIES.find((c) => c.key === "h3")!.presets.map((p) => p.id));
+    expect(STYLE_PACKS.length).toBe(8);
     for (const pack of STYLE_PACKS) {
       expect(pack.id).toBeDefined();
       expect(pack.name).toBeDefined();
       expect(pack.swatch.length).toBeGreaterThanOrEqual(3);
       expect(pack.theme.fontSize).toBeDefined();
       expect(pack.theme.brandColor).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(h2Ids.has(pack.theme.h2Preset)).toBe(true);
+      expect(h3Ids.has(pack.theme.h3Preset)).toBe(true);
     }
   });
 });
@@ -60,6 +80,35 @@ describe("myno config manager", () => {
     expect(result.config.id).toBe("my-style");
     expect(result.config.exportTheme.bodyFontSize).toBe("17px");
     expect(result.config.editorVars["--brand"]).toBe("#123456");
+  });
+
+  test("rejects non-plain-object shapes and prototype-pollution keys", () => {
+    expect(parseStyleConfig("[]").ok).toBe(false);
+    expect(parseStyleConfig("null").ok).toBe(false);
+    expect(parseStyleConfig('"hello"').ok).toBe(false);
+    expect(parseStyleConfig('{"editorVars": []}').ok).toBe(false);
+    expect(parseStyleConfig('{"__proto__": {"polluted": true}}').ok).toBe(false);
+    expect(parseStyleConfig('{"editorVars": {"constructor": "x"}}').ok).toBe(false);
+    expect(parseStyleConfig('{"structure": {"calloutPresets": {"prototype": {"title": "x"}}}}').ok).toBe(false);
+  });
+
+  test("rejects non-string token values, oversized css, and external CSS resources", () => {
+    expect(parseStyleConfig(JSON.stringify({ editorVars: { "--brand": 123 } })).ok).toBe(false);
+    expect(parseStyleConfig(JSON.stringify({ exportTheme: { bodyFontSize: true } })).ok).toBe(false);
+    expect(parseStyleConfig(JSON.stringify({ syntaxPresets: { h2: ["pillar"] } })).ok).toBe(false);
+    expect(parseStyleConfig(JSON.stringify({ css: "a".repeat(MAX_STYLE_CONFIG_CSS_BYTES + 1) })).ok).toBe(false);
+    expect(parseStyleConfig(JSON.stringify({ css: "a".repeat(MAX_STYLE_CONFIG_CSS_BYTES) })).ok).toBe(true);
+
+    for (const badCss of [
+      '@import "https://evil.example/a.css";',
+      "body { background: url(https://evil.example/a.png); }",
+      'body { background: image-set("https://evil.example/a.png" 1x); }',
+      "body { background: cross-fade(50% #fff, #000); }",
+      "body { background: u\\72l(https://evil.example/a.png); }",
+    ]) {
+      expect(parseStyleConfig(JSON.stringify({ css: badCss })).ok).toBe(false);
+    }
+    expect(parseStyleConfig(JSON.stringify({ editorVars: { "--bg": "url(https://evil.example/a.png)" } })).ok).toBe(false);
   });
 
   test("generates downloadable blob export", () => {

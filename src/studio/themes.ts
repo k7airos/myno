@@ -203,29 +203,159 @@ export function getWechatPreviewStyleName(account: string): string {
   return getWechatPreviewTheme(account).name;
 }
 
+/** 微信导出允许保留的内联 CSS 属性白名单。 */
+export const WECHAT_ALLOWED_STYLE_PROPERTIES: ReadonlySet<string> = new Set([
+  "font",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "color",
+  "text-align",
+  "line-height",
+  "letter-spacing",
+  "text-decoration",
+  "text-decoration-color",
+  "text-decoration-line",
+  "text-decoration-style",
+  "text-indent",
+  "background",
+  "background-image",
+  "background-color",
+  "border",
+  "border-top",
+  "border-right",
+  "border-bottom",
+  "border-left",
+  "border-top-color",
+  "border-top-style",
+  "border-top-width",
+  "border-right-color",
+  "border-right-style",
+  "border-right-width",
+  "border-bottom-color",
+  "border-bottom-style",
+  "border-bottom-width",
+  "border-left-color",
+  "border-left-style",
+  "border-left-width",
+  "border-color",
+  "border-width",
+  "border-style",
+  "border-radius",
+  "border-top-left-radius",
+  "border-top-right-radius",
+  "border-bottom-right-radius",
+  "border-bottom-left-radius",
+  "border-collapse",
+  "padding",
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "margin",
+  "margin-top",
+  "margin-right",
+  "margin-bottom",
+  "margin-left",
+  "width",
+  "min-width",
+  "max-width",
+  "height",
+  "max-height",
+  "display",
+  "vertical-align",
+  "list-style",
+  "list-style-type",
+  "list-style-position",
+  "white-space",
+  "white-space-collapse",
+  "text-wrap-mode",
+  "text-wrap-style",
+  "word-break",
+  "word-wrap",
+  "overflow-wrap",
+  "overflow",
+  "overflow-x",
+  "overflow-y",
+  "box-sizing",
+  "table-layout",
+  "text-size-adjust",
+  "-webkit-text-size-adjust",
+]);
+
+/** 微信导出允许保留的 display 属性值白名单。 */
+export const WECHAT_ALLOWED_DISPLAY_VALUES: ReadonlySet<string> = new Set([
+  "block",
+  "inline",
+  "inline-block",
+  "list-item",
+  "table",
+  "table-row",
+  "table-cell",
+  "table-row-group",
+  "table-header-group",
+  "none",
+]);
+
+/** 检查 CSS 文本或单个属性值是否包含外部资源请求或危险语法。 */
+export function hasExternalStyleResource(value: string): boolean {
+  const uncommented = value.replace(/\/\*[\s\S]*?\*\//g, "");
+  return /\\|@import\b|(?:url|(?:-webkit-)?image-set|image|cross-fade|src|expression)\s*\(|javascript:/i.test(uncommented);
+}
+
+const UNSAFE_CSS_TOKEN_RE = /[{};\r\n]|<\/style/i;
+
+/** 清理单个 CSS 属性值，防止通过 `{`、`}`、`;`、换行或 `</style>` 逃逸规则块。 */
+export function sanitizeCssTokenValue(value: string | undefined): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed || UNSAFE_CSS_TOKEN_RE.test(trimmed)) return "";
+  return trimmed;
+}
+
+/** 清理多声明 CSS 片段（允许 `;` 分隔声明），防止通过 `{`、`}`、换行或 `</style>` 逃逸规则块。 */
+function sanitizeCssDeclarationBlock(value: string | undefined): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/<\/style\b[^>]*>?/gi, "")
+    .replace(/[{}]/g, "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+}
+
 function themeVariableDeclarations(
   editorVars: Record<string, string>,
   theme: WechatExportTheme,
 ): string {
   const customVariables = Object.entries(editorVars)
     .filter(([name]) => /^--[a-z0-9-_]+$/i.test(name))
-    .map(([name, value]) => `${name}: ${value};`)
+    .map(([name, value]) => {
+      const safeValue = sanitizeCssTokenValue(value);
+      return safeValue ? `${name}: ${safeValue};` : "";
+    })
+    .filter(Boolean)
     .join("\n");
+
+  const decl = (name: string, value: string | undefined, fallback?: string): string => {
+    const safeValue = sanitizeCssTokenValue(value) || (fallback ? sanitizeCssTokenValue(fallback) : "");
+    return safeValue ? `${name}: ${safeValue};` : "";
+  };
 
   return [
     customVariables,
-    `--wx-font-family: ${theme.fontFamily};`,
-    `--wx-body-color: ${theme.bodyColor};`,
-    `--wx-muted-color: ${theme.mutedColor};`,
-    `--wx-h2-color: ${theme.h2Color};`,
-    `--wx-h3-color: ${theme.h3Color};`,
-    `--wx-brand-ink: ${theme.primaryColor};`,
-    `--wx-brand-accent: ${editorVars["--brand"] ?? "#ca6093"};`,
-    `--wx-divider-color: ${theme.dividerColor};`,
-    `--wx-blockquote-border: ${theme.blockquoteBorderColor};`,
-    `--wx-body-line-height: ${theme.bodyLineHeight};`,
-    `--wx-body-letter-spacing: ${theme.bodyLetterSpacing};`,
-    `--wx-soft-surface: ${editorVars["--bg-warm"] ?? "#faf8f9"};`,
+    decl("--wx-font-family", theme.fontFamily),
+    decl("--wx-body-color", theme.bodyColor),
+    decl("--wx-muted-color", theme.mutedColor),
+    decl("--wx-h2-color", theme.h2Color),
+    decl("--wx-h3-color", theme.h3Color),
+    decl("--wx-brand-ink", theme.primaryColor),
+    decl("--wx-brand-accent", editorVars["--brand"], "#ca6093"),
+    decl("--wx-divider-color", theme.dividerColor),
+    decl("--wx-blockquote-border", theme.blockquoteBorderColor),
+    decl("--wx-body-line-height", theme.bodyLineHeight),
+    decl("--wx-body-letter-spacing", theme.bodyLetterSpacing),
+    decl("--wx-soft-surface", editorVars["--bg-warm"], "#faf8f9"),
   ].filter(Boolean).join("\n");
 }
 
@@ -233,21 +363,29 @@ export function buildWechatThemeCss(
   editorVars: Record<string, string>,
   theme: WechatExportTheme,
 ): string {
+  const containerStyle = sanitizeCssDeclarationBlock(theme.containerStyle);
+  const footerStyle = sanitizeCssDeclarationBlock(theme.footerStyle);
+  const bodyFontSize = sanitizeCssTokenValue(theme.bodyFontSize);
+  const bodyParagraphSpacing = sanitizeCssTokenValue(theme.bodyParagraphSpacing);
+  const bodyLineHeight = sanitizeCssTokenValue(theme.bodyLineHeight);
+  const bodyLetterSpacing = sanitizeCssTokenValue(theme.bodyLetterSpacing);
+  const bodyColor = sanitizeCssTokenValue(theme.bodyColor);
+
   return `
 .milkdown .editor {
   ${themeVariableDeclarations(editorVars, theme)}
-  ${theme.containerStyle};
-  ${theme.bodyFontSize ? `font-size: ${theme.bodyFontSize};` : ""}
+  ${containerStyle ? `${containerStyle};` : ""}
+  ${bodyFontSize ? `font-size: ${bodyFontSize};` : ""}
 }
 .milkdown .editor [data-wechat-node="footer"] {
-  ${theme.footerStyle};
+  ${footerStyle ? `${footerStyle};` : ""}
 }
 .milkdown .editor p {
-  ${theme.bodyFontSize ? `font-size: ${theme.bodyFontSize};` : ""}
-  ${theme.bodyParagraphSpacing ? `margin-bottom: ${theme.bodyParagraphSpacing};` : ""}
-  ${theme.bodyLineHeight ? `line-height: ${theme.bodyLineHeight};` : ""}
-  ${theme.bodyLetterSpacing ? `letter-spacing: ${theme.bodyLetterSpacing};` : ""}
-  ${theme.bodyColor ? `color: ${theme.bodyColor};` : ""}
+  ${bodyFontSize ? `font-size: ${bodyFontSize};` : ""}
+  ${bodyParagraphSpacing ? `margin-bottom: ${bodyParagraphSpacing};` : ""}
+  ${bodyLineHeight ? `line-height: ${bodyLineHeight};` : ""}
+  ${bodyLetterSpacing ? `letter-spacing: ${bodyLetterSpacing};` : ""}
+  ${bodyColor ? `color: ${bodyColor};` : ""}
 }
 `;
 }

@@ -1,4 +1,10 @@
-import { getWechatPreviewTheme } from "./studio/themes";
+import {
+  getWechatPreviewStyleName,
+  getWechatPreviewTheme,
+  hasExternalStyleResource,
+  WECHAT_ALLOWED_DISPLAY_VALUES,
+  WECHAT_ALLOWED_STYLE_PROPERTIES,
+} from "./studio/themes";
 import type { WechatExportTheme } from "./studio/themes";
 import type { StandaloneStyleConfig } from "./studio/config-manager";
 import type { StylePack } from "./studio/style-packs";
@@ -9,6 +15,13 @@ export { STYLE_PACKS } from "./studio/style-packs";
 export { SYNTAX_CATEGORIES } from "./studio/syntax-presets";
 export { COLOR_PALETTES } from "./studio/color-palettes";
 export { parseStyleConfig, exportStyleConfigBlob } from "./studio/config-manager";
+export {
+  WECHAT_ALLOWED_STYLE_PROPERTIES,
+  WECHAT_ALLOWED_DISPLAY_VALUES,
+  hasExternalStyleResource,
+  getWechatPreviewTheme,
+  getWechatPreviewStyleName,
+};
 export type { StandaloneStyleConfig, StylePack, ColorPalette, WechatExportTheme };
 
 /** 宿主只传排版数据；账号、网络与正文由宿主保管。 */

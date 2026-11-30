@@ -1,6 +1,14 @@
 import juice from "juice/client";
-import { buildWechatThemeCss, type WechatExportTheme } from "./themes";
+import {
+  buildWechatThemeCss,
+  hasExternalStyleResource,
+  WECHAT_ALLOWED_DISPLAY_VALUES,
+  WECHAT_ALLOWED_STYLE_PROPERTIES,
+  type WechatExportTheme,
+} from "./themes";
 import { getCombinedDefaultCss, getCombinedWechatRenderers } from "@akairos/milkdown-article-plugins";
+
+export { WECHAT_ALLOWED_STYLE_PROPERTIES, WECHAT_ALLOWED_DISPLAY_VALUES };
 
 export type WechatElementKind =
   | "image"
@@ -117,98 +125,8 @@ const DROP_WITH_CONTENT = new Set([
   "source",
 ]);
 
-const ALLOWED_STYLE_PROPERTIES = new Set([
-  "font",
-  "font-family",
-  "font-size",
-  "font-weight",
-  "font-style",
-  "color",
-  "text-align",
-  "line-height",
-  "letter-spacing",
-  "text-decoration",
-  "text-decoration-color",
-  "text-decoration-line",
-  "text-decoration-style",
-  "text-indent",
-  "background",
-  "background-image",
-  "background-color",
-  "border",
-  "border-top",
-  "border-right",
-  "border-bottom",
-  "border-left",
-  "border-top-color",
-  "border-top-style",
-  "border-top-width",
-  "border-right-color",
-  "border-right-style",
-  "border-right-width",
-  "border-bottom-color",
-  "border-bottom-style",
-  "border-bottom-width",
-  "border-left-color",
-  "border-left-style",
-  "border-left-width",
-  "border-color",
-  "border-width",
-  "border-style",
-  "border-radius",
-  "border-top-left-radius",
-  "border-top-right-radius",
-  "border-bottom-right-radius",
-  "border-bottom-left-radius",
-  "border-collapse",
-  "padding",
-  "padding-top",
-  "padding-right",
-  "padding-bottom",
-  "padding-left",
-  "margin",
-  "margin-top",
-  "margin-right",
-  "margin-bottom",
-  "margin-left",
-  "width",
-  "min-width",
-  "max-width",
-  "height",
-  "max-height",
-  "display",
-  "vertical-align",
-  "list-style",
-  "list-style-type",
-  "list-style-position",
-  "white-space",
-  "white-space-collapse",
-  "text-wrap-mode",
-  "text-wrap-style",
-  "word-break",
-  "word-wrap",
-  "overflow-wrap",
-  "overflow",
-  "overflow-x",
-  "overflow-y",
-  "box-sizing",
-  "table-layout",
-  "text-size-adjust",
-  "-webkit-text-size-adjust",
-]);
-
-const ALLOWED_DISPLAY_VALUES = new Set([
-  "block",
-  "inline",
-  "inline-block",
-  "list-item",
-  "table",
-  "table-row",
-  "table-cell",
-  "table-row-group",
-  "table-header-group",
-  "none",
-]);
+const ALLOWED_STYLE_PROPERTIES = WECHAT_ALLOWED_STYLE_PROPERTIES;
+const ALLOWED_DISPLAY_VALUES = WECHAT_ALLOWED_DISPLAY_VALUES;
 
 function setNodeKind(element: HTMLElement, kind: string): void {
   element.dataset.wechatNode = kind;
@@ -719,6 +637,11 @@ function normalizeBorderShorthands(element: HTMLElement): void {
   }
 }
 
+export function isUnsafeWechatStyleValue(value: string): boolean {
+  const uncommented = value.replace(/\/\*[\s\S]*?\*\//g, "");
+  return hasExternalStyleResource(value) || /\bvar\s*\(/i.test(uncommented);
+}
+
 function sanitizeStyle(element: HTMLElement): void {
   const propertyNames: string[] = [];
   for (let index = 0; index < element.style.length; index += 1) {
@@ -728,7 +651,7 @@ function sanitizeStyle(element: HTMLElement): void {
 
   for (const property of propertyNames) {
     const value = element.style.getPropertyValue(property).trim();
-    const unsafeValue = /(?:url\s*\(|expression\s*\(|javascript:|var\s*\()/i.test(value);
+    const unsafeValue = isUnsafeWechatStyleValue(value);
     const unsafeDisplay = property === "display" && !ALLOWED_DISPLAY_VALUES.has(value.toLowerCase());
     if (!ALLOWED_STYLE_PROPERTIES.has(property) || unsafeValue || unsafeDisplay) {
       element.style.removeProperty(property);
@@ -747,19 +670,19 @@ function allowedAttributesFor(element: HTMLElement): Set<string> {
   return new Set(["style"]);
 }
 
+export function isSafeImageUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value) return false;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false;
+  if (/^https?:\/\//i.test(value)) return true;
+  if (/^data:image\/(?:avif|gif|jpe?g|png|webp);base64,/i.test(value)) return true;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return false;
+  return true;
+}
+
 function sanitizeImageUrl(element: HTMLElement, attribute: "src" | "data-src"): void {
   const value = element.getAttribute(attribute)?.trim() ?? "";
-  if (!value) {
-    element.removeAttribute(attribute);
-    return;
-  }
-
-  if (/^(?:javascript|vbscript):/i.test(value)) {
-    element.removeAttribute(attribute);
-    return;
-  }
-
-  if (/^data:/i.test(value) && !/^data:image\/(?:avif|gif|jpe?g|png|webp);base64,/i.test(value)) {
+  if (!isSafeImageUrl(value)) {
     element.removeAttribute(attribute);
   }
 }
@@ -806,10 +729,10 @@ export async function renderWechatHtml(input: RenderWechatHtmlInput): Promise<st
   root.lang = "zh-CN";
   setNodeKind(root, "article");
   root.innerHTML = input.semanticHtml;
-  if (input.structure?.headerImageUrl) {
+  if (input.structure?.headerImageUrl && isSafeImageUrl(input.structure.headerImageUrl)) {
     const paragraph = sourceDocument.createElement("p");
     const image = sourceDocument.createElement("img");
-    image.src = input.structure.headerImageUrl;
+    image.src = input.structure.headerImageUrl.trim();
     image.alt = "";
     paragraph.appendChild(image);
     root.prepend(paragraph);

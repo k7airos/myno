@@ -8,7 +8,7 @@
 
 | 项目 | 与 myno 的关系 |
 | --- | --- |
-| [zzhub-pipeline](https://github.com/k7airos/zzhub-pipeline) · [`@akairos/pipeline`](https://www.npmjs.com/package/@akairos/pipeline) | 从 0.19.0 起可选安装 myno，通过 `plugins.markdownRenderer` 使用本包的排版和工作台资源，负责浏览器运行、文件输出和草稿发布 |
+| [zzhub-pipeline](https://github.com/k7airos/zzhub-pipeline) · [`@akairos/pipeline`](https://www.npmjs.com/package/@akairos/pipeline) | 从 0.19.1 起直接依赖 myno 提供共享正文 CSS，并可通过 `plugins.markdownRenderer` 启用本包的排版导出和工作台资源，负责浏览器运行、文件输出和草稿发布 |
 | [Milkdown Article Plugins](https://github.com/k7airos/milkdown-article-plugins) | myno 的直接依赖，提供扩展语法、输入转换、Markdown 序列化和微信组件渲染 |
 | [Milkdown Article Style](https://github.com/k7airos/milkdown-article-style) | 旧版兼容包；从 myno 0.3.1 起，正文 CSS 与默认主题变量收归 myno |
 | [Typeset Studio](https://github.com/k7airos/typeset-studio) | 配套的封面、卡片和多页 PNG 设计器，可与 myno 同时作为 Pipeline 插件；两者互不依赖 |
@@ -22,7 +22,7 @@ Nezus 写作编辑器也是现有消费方，通过 `@akairos/myno/editor` 封�
 - **斜杠菜单 (`/`)**：一键插入导读卡片 (`[!INTRO]`)、文末互动卡片 (`[!CTA]`)、5 种标准提示卡片 (`[!NOTE]` ~ `[!CAUTION]`) 与状态徽章。
 - **选区气泡工具栏**：划词浮现格式工具，支持文章专属高亮、按键、徽章标记。
 - **双模实时同步**：所见即所得编辑与 Markdown 源码模式无缝双向互转。
-- **多配置与独立排版文件管理**：完整支持 `wechat-style.json` 独立排版配置的导入、导出与切换。
+- **多配置与独立排版文件管理**：完整支持 `wechat-style.json` 独立排版配置的导入、导出与切换，详见 [排版配置 Schema 与安全规范](./docs/style-schema.md)。
 
 ## 安装
 
@@ -46,7 +46,7 @@ await editor.create();
 // 页面卸载时调用 await editor.destroy()
 ```
 
-`uploadImage` 由宿主注入上传函数；`plugins`、`featureConfigs`、`onCreated` 用于宿主扩展。`styleConfig` / `applyStyleConfig()` 接收 `editorVars`、`exportTheme` 和 `syntaxPresets`，不代表支持完整导出配置中的自定义 CSS 或页首结构。Node 测试只测菜单时使用 `@akairos/myno/menu`，避免编辑器 CSS 导入。
+`uploadImage` 由宿主注入上传函数；`plugins`、`featureConfigs`、`onCreated` 用于宿主扩展。`styleConfig` / `applyStyleConfig()` 接收的字段、内置套系/配色/语法预设及 CSS 安全规则见 [docs/style-schema.md](./docs/style-schema.md)。Node 测试只测菜单时使用 `@akairos/myno/menu`，避免编辑器 CSS 导入。
 
 ### 仅复用正文样式
 
@@ -106,7 +106,7 @@ bun run dev
 }
 ```
 
-Pipeline 0.19.0 起将 myno 作为可选依赖提供；省略可选依赖安装时，可自行安装到 Pipeline 可解析的依赖目录。源码联调先执行 `bun run build`，再把 `module` 指向本仓库 `dist/adapter.js` 的绝对路径。
+Pipeline 0.19.1 起将 myno 作为直接依赖安装以提供共享正文样式；按上述配置即可启用 `@akairos/myno/adapter`。源码联调先执行 `bun run build`，再把 `module` 指向本仓库 `dist/adapter.js` 的绝对路径。
 
 ```bash
 zzp wechat-preview studio

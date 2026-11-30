@@ -5,7 +5,7 @@
     "": {
       "name": "@akairos/myno",
       "dependencies": {
-        "@akairos/milkdown-article-plugins": "^0.1.3",
+        "@akairos/milkdown-article-plugins": "^0.1.8",
         "juice": "^12.2.0",
         "postcss-selector-parser": "7.1.6",
       },
@@ -23,7 +23,7 @@
     },
   },
   "packages": {
-    "@akairos/milkdown-article-plugins": ["@akairos/milkdown-article-plugins@0.1.6", "", { "dependencies": { "remark-highlight-mark": "^1.4.0" }, "peerDependencies": { "@milkdown/kit": "^7.0.0" } }, "sha512-NKUYTKVqEOz13epUXXmkXo5jWnNolIy7ManUIYf8ee43EfvnyMOp5UXpxfWMbZz30hMK9J9uzBF3cd1HfUDMDw=="],
+    "@akairos/milkdown-article-plugins": ["@akairos/milkdown-article-plugins@0.1.8", "", { "dependencies": { "remark-highlight-mark": "^1.4.0" }, "peerDependencies": { "@milkdown/kit": "^7.0.0" } }, "sha512-q2dgu01oX4Ri8Awt5yp+iRhmwIs/egK9MOEY1ExgUVP8mtO/1MmOM08zwYyWoBfR2fswZnylbPy3N3EE3flnqw=="],
 
     "@babel/helper-string-parser": ["@babel/helper-string-parser@7.29.7", "", {}, "sha512-Pb5ijPrZ89GDH8223L4UP8i6QApWxs04RbPQJTeWDV0/keR2E36MeKnyr6LYmUUvqRRI+Iv87SuF1W6ErINzYw=="],
 

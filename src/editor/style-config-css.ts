@@ -1,17 +1,14 @@
 import { buildCombinedPresetsCss } from "../studio/syntax-presets";
-import { buildWechatThemeCss, getWechatPreviewTheme } from "../studio/themes";
+import { buildWechatThemeCss, getWechatPreviewTheme, hasExternalStyleResource } from "../studio/themes";
 import type { MynoStyleConfig } from "../style-config";
 import selectorParser from "postcss-selector-parser";
 
-/** 即时预览也禁止 CSS 资源请求；保存时服务端仍执行权威校验。 */
-export function hasExternalStyleResource(value: string): boolean {
-  return /\\|@import\b|(?:url|image-set|image|src|expression)\s*\(/i.test(value.replace(/\/\*[\s\S]*?\*\//g, ""));
-}
+export { hasExternalStyleResource };
 
 /** 与导出器一致：纯 emoji 标题只覆盖图标，普通自定义标题只覆盖文字。 */
 export function calloutTitleOverrides(title: string) {
   const trimmed = title.trim();
-  const emoji = trimmed.match(/^((?:(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})\uFE0F?)+)\s*(.*)$/u);
+  const emoji = trimmed.match(/^((?:[\p{Extended_Pictographic}\p{Emoji_Presentation}]\uFE0F?)+)\s*(.*)$/u);
   return { title: emoji ? !!emoji[2].trim() : !!trimmed, icon: !!emoji };
 }
 
@@ -44,19 +41,23 @@ export function scopeStyleCss(css: string, scope: string): string {
   function rules(items: CSSRuleList): string {
     return Array.from(items).map(rule => {
       if (rule instanceof CSSStyleRule) {
-        const selectors = selectorParser(selectors => {
-          selectors.each(selector => {
-            const prefix = selectorParser().astSync(scope).first!;
-            selector.prepend(selectorParser.combinator({ value: " " }));
-            for (const node of [...prefix.nodes].reverse()) selector.prepend(node.clone());
-          });
-        }).processSync(rule.selectorText);
-        return `${selectors} { ${rule.style.cssText} }`;
+        try {
+          const selectors = selectorParser(selectors => {
+            selectors.each(selector => {
+              const prefix = selectorParser().astSync(scope).first!;
+              selector.prepend(selectorParser.combinator({ value: " " }));
+              for (const node of [...prefix.nodes].reverse()) selector.prepend(node.clone());
+            });
+          }).processSync(rule.selectorText);
+          return `${selectors} { ${rule.style.cssText} }`;
+        } catch {
+          return "";
+        }
       }
       if (rule instanceof CSSMediaRule) return `@media ${rule.conditionText} { ${rules(rule.cssRules)} }`;
       if (rule instanceof CSSSupportsRule) return `@supports ${rule.conditionText} { ${rules(rule.cssRules)} }`;
       return "";
-    }).join("\n");
+    }).filter(Boolean).join("\n");
   }
   return rules(sheet.cssRules);
 }
