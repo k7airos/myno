@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
 
 - Add five declarative motion components under `structure`: `headerBanner`, `headingBadge`, `motionDivider`, `quoteMotion` and `easterEgg`. They render as inline SVG + SMIL without scripts, stylesheets, `foreignObject` or ids, follow the theme colors, and leave themes that do not use them byte-for-byte unchanged.
 - Add motion presets (`geek-terminal`, `editorial-calm`, `playful-egg`, `minimal-pulse`, `off`) and the field spec to `style-config` as `MOTION_PRESETS`, `MOTION_SPEC` and helpers.
