@@ -104,6 +104,11 @@ body {
   color: var(--text-muted);
 }
 
+.badge-primary {
+  background: var(--brand-light);
+  color: var(--brand);
+}
+
 .header-center {
   display: flex;
   align-items: center;
@@ -256,7 +261,7 @@ body {
 
 .tab-btn {
   flex: 1;
-  padding: 9px 12px;
+  padding: 9px 4px;
   font-size: 12px;
   font-weight: 600;
   border: none;
@@ -601,7 +606,114 @@ details[open] .accordion-arrow {
   width: 100%;
 }
 
-/* ── Tab 2: Syntax Cheatsheet ──────────────────────────── */
+/* ── Motion & Interaction Panel ────────────────────────── */
+#motion-preset-state {
+  margin-left: auto;
+}
+
+button.style-pack-card {
+  font: inherit;
+  text-align: left;
+}
+
+.style-pack-card:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.motion-summary-name {
+  flex: 1;
+  color: var(--text-main);
+}
+
+.motion-summary-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.motion-switch {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.motion-component .accordion-body > .form-hint:first-child {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+
+.motion-field .motion-count.over,
+.motion-warning {
+  color: #b45309;
+}
+
+.motion-warning {
+  font-size: 11px;
+  line-height: 1.4;
+  margin-top: 4px;
+}
+
+.text-input[aria-invalid="true"] {
+  border-color: #f59e0b;
+}
+
+.motion-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.motion-list-item {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+
+.motion-list-item > .motion-field {
+  flex: 1;
+  margin: 0;
+}
+
+.motion-card,
+.motion-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fafbfc;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.motion-card .motion-field,
+.motion-group .motion-field {
+  margin-bottom: 8px;
+}
+
+.motion-card .motion-field:last-child,
+.motion-group .motion-field:last-child {
+  margin-bottom: 0;
+}
+
+.motion-add {
+  width: 100%;
+  border-style: dashed;
+  justify-content: center;
+}
+
+.motion-add:disabled,
+.motion-remove:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── Tab 3: Syntax Cheatsheet ──────────────────────────── */
 .syntax-guide-intro {
   padding: 8px 10px;
   border-radius: var(--radius-sm);

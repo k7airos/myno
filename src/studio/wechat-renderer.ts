@@ -6,6 +6,18 @@ import {
   WECHAT_ALLOWED_STYLE_PROPERTIES,
   type WechatExportTheme,
 } from "./themes";
+import {
+  isMotionEnabled,
+  renderEasterEgg,
+  renderHeaderBanner,
+  renderHeadingBadge,
+  renderMotionDivider,
+  renderQuoteMotion,
+  resolveMotionPalette,
+  toHexColor,
+  type MotionStructure,
+  type RenderedMotion,
+} from "./motion/index";
 import { getCombinedDefaultCss, getCombinedWechatRenderers } from "@akairos/milkdown-article-plugins";
 
 export { WECHAT_ALLOWED_STYLE_PROPERTIES, WECHAT_ALLOWED_DISPLAY_VALUES };
@@ -41,7 +53,7 @@ export interface WechatRenderContext {
 }
 
 /** 模板仅声明有限的结构变化，不注入脚本或任意 HTML。 */
-export interface ArticleStructure {
+export interface ArticleStructure extends MotionStructure {
   numberedHeadings?: boolean;
   headingLabel?: string;
   quoteLabel?: string;
@@ -289,8 +301,9 @@ const headingRenderer: WechatElementRenderer = {
       while (element.firstChild) content.appendChild(element.firstChild);
       element.appendChild(content);
       if (context.structure.numberedHeadings) {
-        const number = context.document.createElement("span");
-        setNodeKind(number, "heading-number");
+        const badge = isMotionEnabled(context.structure.headingBadge);
+        const number = context.document.createElement(badge ? "section" : "span");
+        setNodeKind(number, badge ? "heading-badge" : "heading-number");
         number.textContent = String(Array.from(context.root.querySelectorAll<HTMLElement>("h2")).indexOf(element) + 1).padStart(2, "0");
         element.prepend(number);
       }
@@ -449,7 +462,13 @@ const tableRenderer: WechatElementRenderer = {
 const dividerRenderer: WechatElementRenderer = {
   kind: "divider",
   selector: "hr",
-  prepare(element) {
+  prepare(element, context) {
+    if (isMotionEnabled(context.structure?.motionDivider)) {
+      const divider = context.document.createElement("section");
+      setNodeKind(divider, "motion-divider");
+      element.replaceWith(divider);
+      return;
+    }
     setNodeKind(element, "divider");
   },
   finalize(element) {
@@ -488,6 +507,12 @@ const articleRenderer: WechatElementRenderer = {
       }
       references.appendChild(list);
       context.root.appendChild(references);
+    }
+
+    if (isMotionEnabled(context.structure?.easterEgg)) {
+      const egg = context.document.createElement("section");
+      setNodeKind(egg, "easter-egg");
+      context.root.appendChild(egg);
     }
 
     if (context.theme.footerText) {
@@ -573,6 +598,90 @@ function buildStructureDecorationCss(structure?: ArticleStructure): string {
   text-transform: uppercase;
 }
 `;
+}
+
+/** 微动效图标在标签里占位；没有标签的引用块先补一行空标签。 */
+function placeQuoteMotion(context: WechatRenderContext): void {
+  const config = context.structure?.quoteMotion;
+  if (!isMotionEnabled(config) || config.variant === "none") return;
+  const badge = () => {
+    const section = context.document.createElement("section");
+    setNodeKind(section, "quote-motion");
+    return section;
+  };
+  for (const header of Array.from(context.root.querySelectorAll<HTMLElement>('[data-wechat-node="callout-header"]'))) header.appendChild(badge());
+  for (const quote of Array.from(context.root.querySelectorAll<HTMLElement>('[data-wechat-node="blockquote"]'))) {
+    if (quote.parentElement?.closest('[data-wechat-node="blockquote"], [data-wechat-node="callout"]')) continue;
+    const first = quote.firstElementChild as HTMLElement | null;
+    const labelled = first?.dataset.wechatNode === "quote-label";
+    // p 里不能放块级占位，换成 section；样式按 data-wechat-node 命中，不受标签名影响。
+    const label = labelled ? replaceTag(first, "section") : context.document.createElement("section");
+    if (!labelled) {
+      setNodeKind(label, "quote-label");
+      quote.prepend(label);
+    }
+    label.appendChild(badge());
+  }
+}
+
+/**
+ * 横幅在内联 CSS 前先放在末尾，内联后再移到最前：
+ * 正文第一个标题依靠 :first-child 收起上边距，不能让横幅占掉这个位置。
+ */
+function placeHeaderBanner(context: WechatRenderContext): void {
+  if (!isMotionEnabled(context.structure?.headerBanner)) return;
+  const banner = context.document.createElement("section");
+  setNodeKind(banner, "header-banner");
+  context.root.appendChild(banner);
+}
+
+function buildMotionCss(structure: ArticleStructure = {}): string {
+  const node = (kind: string, css: string) => `.milkdown .editor [data-wechat-node="${kind}"] { ${css} }`;
+  return [
+    isMotionEnabled(structure.headerBanner) ? node("header-banner", "margin: 0 0 24px; line-height: 0;") : "",
+    isMotionEnabled(structure.headingBadge) && structure.numberedHeadings
+      ? node("heading-badge", "display: inline-block; vertical-align: -0.33em; margin: 0 0.4em 0 0; line-height: 0;") : "",
+    isMotionEnabled(structure.motionDivider) ? node("motion-divider", "margin: 2.15em 0; line-height: 0;") : "",
+    isMotionEnabled(structure.quoteMotion)
+      ? node("quote-motion", "display: inline-block; vertical-align: -0.28em; margin: 0 0 0 0.35em; line-height: 0;")
+        // 没有配置引用标签时，空标签行仍需要与标签一致的字号作为图标基准。
+        + (structure.quoteLabel ? "" : `\n${node("quote-label", "margin: 0 0 6px -0.35em; font-size: 12px; line-height: 1.6;")}`) : "",
+    isMotionEnabled(structure.easterEgg) ? node("easter-egg", "margin: 36px 0 0; line-height: 0;") : "",
+  ].filter(Boolean).join("\n");
+}
+
+/**
+ * 正文清理仍会丢弃所有 svg；动效标记由 motion/ 从声明配置生成，在清理后按占位符写入。
+ * 用字符串替换而非 DOM 插入，避免不同 DOM 实现改写 SVG 属性大小写。
+ */
+function mountMotion(root: HTMLElement, input: RenderWechatHtmlInput): () => string {
+  const { headerBanner, headingBadge, motionDivider, quoteMotion, easterEgg } = input.structure ?? {};
+  const palette = resolveMotionPalette(input.editorVars ?? {}, input.theme);
+  const slots: Array<{ element: HTMLElement; svg: string }> = [];
+  /** 渲染不出内容的占位节点直接移除；行内图标按 em 设宽，随文字缩放。 */
+  const mount = (kind: string, render: (element: HTMLElement) => string | RenderedMotion | null) => {
+    for (const element of Array.from(root.querySelectorAll<HTMLElement>(`[data-wechat-node="${kind}"]`))) {
+      const rendered = render(element);
+      if (!rendered) { element.remove(); continue; }
+      if (typeof rendered !== "string") element.style.width = `${rendered.widthEm}em`;
+      slots.push({ element, svg: typeof rendered === "string" ? rendered : rendered.svg });
+    }
+  };
+  if (isMotionEnabled(headerBanner)) mount("header-banner", () => renderHeaderBanner(headerBanner, palette));
+  if (isMotionEnabled(headingBadge)) mount("heading-badge", (element) => renderHeadingBadge(element.textContent ?? "", headingBadge, palette, toHexColor(element.closest<HTMLElement>("h2, [data-wechat-node=\"heading-2\"]")?.style.backgroundColor ?? "")));
+  if (isMotionEnabled(motionDivider)) mount("motion-divider", () => renderMotionDivider(motionDivider, palette));
+  if (isMotionEnabled(quoteMotion)) {
+    mount("quote-motion", (element) => renderQuoteMotion(quoteMotion, palette, toHexColor(element.parentElement?.style.color ?? "")));
+  }
+  if (isMotionEnabled(easterEgg)) mount("easter-egg", () => renderEasterEgg(easterEgg, palette));
+
+  return () => {
+    if (slots.length === 0) return root.outerHTML;
+    // 随机前缀避免正文恰好写出相同占位文字。
+    const token = `myno-motion-${Math.random().toString(36).slice(2)}-`;
+    slots.forEach(({ element }, index) => { element.textContent = `${token}${index}-`; });
+    return root.outerHTML.replace(new RegExp(`${token}(\\d+)-`, "g"), (_match, index) => slots[Number(index)]!.svg);
+  };
 }
 
 function parseHtml(html: string): Document {
@@ -751,19 +860,23 @@ export async function renderWechatHtml(input: RenderWechatHtmlInput): Promise<st
     ],
   };
   const renderers = createWechatRendererRegistry(mergedOverrides);
-  await runRendererPhase("prepare", renderers, {
+  const prepareContext: WechatRenderContext = {
     document: sourceDocument,
     root,
     theme: input.theme,
     references,
     structure: input.structure,
     strictImageDecode: input.strictImageDecode ?? true,
-  });
+  };
+  await runRendererPhase("prepare", renderers, prepareContext);
+  placeQuoteMotion(prepareContext);
+  placeHeaderBanner(prepareContext);
 
   const css = [
     input.baseCss,
     buildWechatThemeCss(input.editorVars ?? {}, input.theme),
     buildStructureDecorationCss(input.structure),
+    buildMotionCss(input.structure),
     pluginCss,
     input.customCss ?? "",
   ].filter(Boolean).join("\n");
@@ -787,6 +900,8 @@ export async function renderWechatHtml(input: RenderWechatHtmlInput): Promise<st
   const finalDocument = parseHtml(inlinedHtml);
   const finalRoot = finalDocument.querySelector<HTMLElement>(".zzhub-wechat-article");
   if (!finalRoot) throw new Error("Wechat article root missing after CSS inlining");
+  const banner = finalRoot.querySelector('[data-wechat-node="header-banner"]');
+  if (banner) finalRoot.prepend(banner);
 
   await runRendererPhase("finalize", renderers, {
     document: finalDocument,
@@ -796,6 +911,7 @@ export async function renderWechatHtml(input: RenderWechatHtmlInput): Promise<st
     structure: input.structure,
     strictImageDecode: input.strictImageDecode ?? true,
   });
+  const serialize = mountMotion(finalRoot, input);
   sanitizeTree(finalRoot);
-  return finalRoot.outerHTML;
+  return serialize();
 }

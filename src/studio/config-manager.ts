@@ -1,4 +1,5 @@
 import { hasExternalStyleResource, type WechatExportTheme } from "./themes";
+import { MOTION_KEYS, checkMotionConfig, type MotionStructure } from "./motion/index";
 
 export const MAX_STYLE_CONFIG_CSS_BYTES = 256 * 1024;
 
@@ -17,8 +18,10 @@ export interface StandaloneStyleConfig {
     headingLabel?: string;
     quoteLabel?: string;
     headerImageUrl?: string | null;
+    /** 目录模板的本地头图路径，由 CLI 处理；Studio 只原样保留。 */
+    headerImage?: string | null;
     calloutPresets?: Record<string, { icon?: string; title?: string }>;
-  };
+  } & MotionStructure;
   css?: string;
 }
 
@@ -93,11 +96,13 @@ function validateStructure(
     }
     result.quoteLabel = input.quoteLabel;
   }
-  if (input.headerImageUrl !== undefined) {
-    if (input.headerImageUrl !== null && typeof input.headerImageUrl !== "string") {
-      return { ok: false, error: "structure.headerImageUrl 必须为字符串或 null" };
+  for (const field of ["headerImageUrl", "headerImage"] as const) {
+    const value = input[field];
+    if (value === undefined) continue;
+    if (value !== null && typeof value !== "string") {
+      return { ok: false, error: `structure.${field} 必须为字符串或 null` };
     }
-    result.headerImageUrl = input.headerImageUrl;
+    result[field] = value;
   }
   if (input.calloutPresets !== undefined) {
     if (!isPlainObject(input.calloutPresets)) {
@@ -128,6 +133,12 @@ function validateStructure(
       presets[kind] = cleanEntry;
     }
     result.calloutPresets = presets;
+  }
+  for (const key of MOTION_KEYS) {
+    if (input[key] === undefined) continue;
+    const problem = checkMotionConfig(key, input[key]);
+    if (problem) return { ok: false, error: problem };
+    Object.assign(result, { [key]: input[key] });
   }
   return { ok: true, value: result };
 }
@@ -180,7 +191,7 @@ export function parseStyleConfig(jsonString: string): { ok: true; config: Standa
       ...(typeof data.description === "string" ? { description: data.description } : {}),
       editorVars: editorVars.value,
       exportTheme: exportTheme.value,
-      syntaxPresets: syntaxPresets.value,
+      ...(data.syntaxPresets === undefined ? {} : { syntaxPresets: syntaxPresets.value }),
       structure: structure.value,
       css,
     };

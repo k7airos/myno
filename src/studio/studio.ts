@@ -12,9 +12,11 @@ import { parseStyleConfig, exportStyleConfigBlob, type StandaloneStyleConfig } f
 import { renderWechatHtml, type ArticleStructure } from "./wechat-renderer";
 import { buildWechatThemeCss } from "./themes";
 import type { WechatExportTheme } from "./themes";
-import { createLocalStudioConfig, loadStudioConfig } from "./studio-config";
+import { createLocalStudioConfig, loadStudioConfig, type AccountData } from "./studio-config";
 import { imageMarkdownPlugins } from "../editor/image-markdown";
-import { brandTint } from "../style-config";
+import { brandTint, normalizeStyleConfig } from "../style-config";
+import { MOTION_KEYS, isMotionEnabled, toHexColor } from "./motion/index";
+import { createMotionPanel } from "./motion-panel";
 
 // 本地默认数据始终可用，宿主加载失败不会中断编辑器初始化。
 let studioConfig = createLocalStudioConfig();
@@ -29,7 +31,14 @@ let renderRevision = 0;
 let rendering = false;
 let mynoEditor: MynoEditor | null = null;
 let currentEditorMode: "visual" | "source" = "visual";
-let standaloneThemeName = "";
+
+type StyleValues = ReturnType<typeof readControlValues>;
+
+/**
+ * 导入的独立配置。控件只能表达一部分字段，滑杆还会按步长取整；
+ * baseline 记录导入时控件的读数，之后只有真正改动过的控件才覆盖原值。
+ */
+let imported: { config: StandaloneStyleConfig; baseline: StyleValues; cssText: string } | null = null;
 
 // ── DOM Elements ────────────────────────────────────────────────────────
 const accountSelect = document.getElementById("account-select") as HTMLSelectElement;
@@ -142,45 +151,97 @@ function extractFrontmatter(markdown: string): { frontmatter: Record<string, unk
   return { frontmatter: {}, content: markdown.slice(match[0].length) };
 }
 
-/** 品牌色衍生的卡片底色（--brand-bg 系），非 6 位 hex 时返回 null 以保留账号默认值。 */
+// ── Motion Panel ────────────────────────────────────────────────────────
+const motionPanel = createMotionPanel({
+  presetGrid: document.getElementById("motion-presets-grid")!,
+  presetState: document.getElementById("motion-preset-state")!,
+  list: document.getElementById("motion-component-list")!,
+  themeColor: (key, field) => {
+    if (field === "accentColor") return hexBrandColor.value;
+    const svg = previewScreen.querySelector(`svg[data-motion="${key}"]`);
+    // 自动文字色随底色明暗变化，直接取预览里的实际颜色，避免一取消跟随就看不清。
+    const text = field === "color" ? svg?.querySelector("text") : null;
+    if (text) return toHexColor(getComputedStyle(text).fill) ?? hexH2Color.value;
+    const usesBrand = key === "headingBadge" || (key === "headerBanner" && motionPanel.get().headerBanner?.variant === "pulse-card");
+    return field === "background" && usesBrand ? hexBrandColor.value : hexH2Color.value;
+  },
+  onChange: ({ numbering }) => {
+    if (numbering) syncNumberingWithBadge();
+    scheduleRender(20);
+  },
+  onLocate: (key) => {
+    const target = previewScreen.querySelector(`svg[data-motion="${key}"]`);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+    else showToast("当前文章没有用到这个组件的位置，可点「官方测试稿」查看效果", "info");
+  },
+});
+
+/** 编号是因为打开徽章才开启的，关闭徽章时一并还原。 */
+let numberedForBadge = false;
+
+/** 徽章画的是标题编号，两者必须同时开启，否则导出的配置无法通过校验。 */
+function syncNumberingWithBadge() {
+  if (isMotionEnabled(motionPanel.get().headingBadge)) {
+    if (!switchNumberedHeadings.checked) numberedForBadge = switchNumberedHeadings.checked = true;
+  } else if (numberedForBadge) {
+    numberedForBadge = switchNumberedHeadings.checked = false;
+  }
+}
+
 // ── Read Style Controls ─────────────────────────────────────────────────
-function readStyleControls() {
-  const account = accounts[currentAccount] || {
-    theme: { exportTheme: {}, editorVars: {}, structure: {} },
-  };
-
-  const exportTheme: WechatExportTheme = {
-    ...account.theme.exportTheme as WechatExportTheme,
-    bodyFontSize: `${inputFontSize.value}px`,
-    bodyParagraphSpacing: `${inputParaSpacing.value}em`,
-    bodyColor: hexTextColor.value,
-    h2Color: hexH2Color.value,
-    h3Color: hexH3Color.value,
-    primaryColor: hexBrandColor.value,
-    dividerColor: hexDividerColor.value,
-    blockquoteBorderColor: hexQuoteColor.value,
-    bodyLineHeight: inputLineHeight.value,
-    bodyLetterSpacing: `${inputLetterSpacing.value}em`,
-  };
-
+function readControlValues() {
+  // 品牌色衍生的卡片底色（--brand-bg 系），非 6 位 hex 时返回 null 以保留账号默认值。
   const brandBg = brandTint(hexBrandColor.value, 0.08);
   const brandBgDeep = brandBg && brandTint(hexBrandColor.value, 0.12);
-  const editorVars = {
-    ...account.theme.editorVars,
-    "--brand": hexBrandColor.value,
-    ...(brandBg && brandBgDeep ? { "--brand-bg": brandBg, "--brand-bg-deep": brandBgDeep } : {}),
-    "--text": hexTextColor.value,
-    "--divider": hexDividerColor.value,
+  return {
+    exportTheme: {
+      bodyFontSize: `${inputFontSize.value}px`,
+      bodyParagraphSpacing: `${inputParaSpacing.value}em`,
+      bodyColor: hexTextColor.value,
+      h2Color: hexH2Color.value,
+      h3Color: hexH3Color.value,
+      primaryColor: hexBrandColor.value,
+      dividerColor: hexDividerColor.value,
+      blockquoteBorderColor: hexQuoteColor.value,
+      bodyLineHeight: inputLineHeight.value,
+      bodyLetterSpacing: `${inputLetterSpacing.value}em`,
+    } as Record<string, string>,
+    editorVars: {
+      "--brand": hexBrandColor.value,
+      ...(brandBg && brandBgDeep ? { "--brand-bg": brandBg, "--brand-bg-deep": brandBgDeep } : {}),
+      "--text": hexTextColor.value,
+      "--divider": hexDividerColor.value,
+    } as Record<string, string>,
+    structure: {
+      numberedHeadings: switchNumberedHeadings.checked,
+      headingLabel: inputHeadingLabel.value.trim(),
+      quoteLabel: inputQuoteLabel.value.trim(),
+    } as Record<string, string | boolean>,
   };
+}
 
-  const structure: ArticleStructure = {
-    ...account.theme.structure,
-    numberedHeadings: switchNumberedHeadings.checked,
-    headingLabel: inputHeadingLabel.value.trim(),
-    quoteLabel: inputQuoteLabel.value.trim(),
+/** 把控件读数盖到底稿上；有 baseline 时跳过没动过的控件。 */
+function overlayControls<T extends { exportTheme?: object; editorVars?: object; structure?: object }>(base: T, baseline?: StyleValues) {
+  const values = readControlValues();
+  const changed = (group: keyof StyleValues) => Object.fromEntries(Object.entries(values[group]).filter(([key, value]) => value !== baseline?.[group][key]));
+  const structure = Object.fromEntries(Object.entries({ ...base.structure, ...changed("structure") }).filter(([key]) => !(MOTION_KEYS as string[]).includes(key)));
+  return {
+    editorVars: { ...base.editorVars, ...changed("editorVars") } as Record<string, string>,
+    exportTheme: { ...base.exportTheme, ...changed("exportTheme") } as unknown as WechatExportTheme,
+    structure: { ...structure, ...motionPanel.get() } as ArticleStructure,
   };
+}
 
-  return { editorVars, exportTheme, structure };
+function readStyleControls() {
+  // 独立配置缺省的字段按默认主题补齐，与 CLI 的 --article-theme 行为一致。
+  if (imported) return overlayControls(normalizeStyleConfig(imported.config as Parameters<typeof normalizeStyleConfig>[0]), imported.baseline);
+  return overlayControls(accounts[currentAccount]?.theme ?? {});
+}
+
+/** 账号引用的模板 CSS 不参与导入的独立配置。 */
+function readCustomCss(): string {
+  if (imported) return inputCustomCss.value === imported.cssText ? imported.config.css ?? "" : inputCustomCss.value;
+  return [accounts[currentAccount]?.articleThemeCss, inputCustomCss.value].filter(Boolean).join("\n\n");
 }
 
 // ── Live Editor Style Synchronization ───────────────────────────────────
@@ -281,12 +342,7 @@ ${customCss}
 
 function refreshLiveEditorStyles() {
   const style = readStyleControls();
-  const account = accounts[currentAccount];
-  const customCss = [
-    buildCombinedPresetsCss(currentSyntaxPresets),
-    account?.articleThemeCss,
-    inputCustomCss.value,
-  ].filter(Boolean).join("\n\n");
+  const customCss = [buildCombinedPresetsCss(currentSyntaxPresets), readCustomCss()].filter(Boolean).join("\n\n");
   applyLiveEditorStyles(style, customCss);
 }
 
@@ -298,13 +354,7 @@ async function doRender() {
   const rawMd = getActiveMarkdown();
   const markdown = stripLeadingH1(extractFrontmatter(rawMd).content).trimStart();
   const style = readStyleControls();
-  const account = accounts[currentAccount];
-
-  const customCss = [
-    buildCombinedPresetsCss(currentSyntaxPresets),
-    account?.articleThemeCss,
-    inputCustomCss.value,
-  ].filter(Boolean).join("\n\n");
+  const customCss = [buildCombinedPresetsCss(currentSyntaxPresets), readCustomCss()].filter(Boolean).join("\n\n");
 
   applyLiveEditorStyles(style, customCss);
 
@@ -465,6 +515,8 @@ function applyStylePack(pack: StylePack) {
 
   // Numbered Headings
   switchNumberedHeadings.checked = t.numberedHeadings;
+  numberedForBadge = false;
+  syncNumberingWithBadge();
 
   scheduleRender(20);
 }
@@ -671,7 +723,7 @@ function applyAccountConfig(accountKey: string) {
   if (!account) return;
 
   const standalone = Boolean(account.articleThemeStandalone);
-  standaloneThemeName = "";
+  imported = null;
   configModeBadge.textContent = !pipelineConnected ? "本地模式" : standalone ? "独立排版文件" : "账号默认配置";
   configModeBadge.className = `badge ${standalone ? "badge-primary" : "badge-subtle"}`;
 
@@ -683,8 +735,18 @@ function applyAccountConfig(accountKey: string) {
     ? "当前账号引用独立配置，请通过「导出配置」保存调整后替换原文件"
     : "保存当前调整至本地 config.json 的当前账号";
 
-  const exportTheme = account.theme?.exportTheme || {};
-  const editorVars = account.theme?.editorVars || {};
+  currentSyntaxPresets = {};
+  for (const cat of SYNTAX_CATEGORIES) {
+    if (cat.defaultPresetId) currentSyntaxPresets[cat.key] = account.theme?.syntaxPresets?.[cat.key] || cat.defaultPresetId;
+  }
+  applyThemeToControls(account.theme, account.customCssContent || "");
+  scheduleRender(20);
+}
+
+/** 把一份主题写进全部控件；账号切换、重置与导入共用。 */
+function applyThemeToControls(theme: AccountData["theme"], customCss: string) {
+  const exportTheme = theme?.exportTheme || {};
+  const editorVars = theme?.editorVars || {};
 
   // Font Size
   const fontSize = exportTheme.bodyFontSize?.replace(/px$/, "") || "16";
@@ -721,26 +783,19 @@ function applyAccountConfig(accountKey: string) {
   const divider = exportTheme.dividerColor || editorVars["--divider"] || "#e2dcdf";
   pickerDividerColor.value = hexDividerColor.value = divider;
 
-  inputCustomCss.value = account.customCssContent || "";
+  inputCustomCss.value = customCss;
 
   // Syntax Presets
-  const savedPresets = account.theme?.syntaxPresets || {};
-  currentSyntaxPresets = {};
-  for (const cat of SYNTAX_CATEGORIES) {
-    if (cat.defaultPresetId) {
-      currentSyntaxPresets[cat.key] = savedPresets[cat.key] || cat.defaultPresetId;
-    }
-  }
-  syncPillActiveState("seg-h2-preset", currentSyntaxPresets.h2 || "pillar");
+  syncPillActiveState("seg-h2-preset", currentSyntaxPresets.h2 ?? "");
   renderSyntaxPresetControls();
 
   // Structure
-  const structure = account.theme?.structure || {};
+  const structure = theme?.structure || {};
   switchNumberedHeadings.checked = Boolean(structure.numberedHeadings);
+  numberedForBadge = false;
   inputHeadingLabel.value = structure.headingLabel || "";
   inputQuoteLabel.value = structure.quoteLabel || "";
-
-  scheduleRender(20);
+  motionPanel.set(structure);
 }
 
 // ── Initialize Color Palettes Dropdown ───────────────────────────────────
@@ -904,30 +959,31 @@ inputParaSpacing.addEventListener("input", () => {
   scheduleRender(20);
 });
 
-switchNumberedHeadings.addEventListener("change", () => scheduleRender(20));
+switchNumberedHeadings.addEventListener("change", () => {
+  numberedForBadge = false;
+  if (!switchNumberedHeadings.checked && isMotionEnabled(motionPanel.get().headingBadge)) {
+    motionPanel.setEnabled("headingBadge", false);
+    showToast("已同时关闭标题编号徽章，它需要自动编号才能显示", "info");
+  }
+  scheduleRender(20);
+});
 inputHeadingLabel.addEventListener("input", () => scheduleRender(40));
 inputQuoteLabel.addEventListener("input", () => scheduleRender(40));
 inputCustomCss.addEventListener("input", () => scheduleRender(60));
 
 // Tabs
-const tabBtnStyle = document.getElementById("tab-btn-style") as HTMLButtonElement;
-const tabBtnSyntax = document.getElementById("tab-btn-syntax") as HTMLButtonElement;
-const tabContentStyle = document.getElementById("tab-content-style") as HTMLElement;
-const tabContentSyntax = document.getElementById("tab-content-syntax") as HTMLElement;
-
-tabBtnStyle?.addEventListener("click", () => {
-  tabBtnStyle.classList.add("active");
-  tabBtnSyntax.classList.remove("active");
-  tabContentStyle.style.display = "block";
-  tabContentSyntax.style.display = "none";
-});
-
-tabBtnSyntax?.addEventListener("click", () => {
-  tabBtnSyntax.classList.add("active");
-  tabBtnStyle.classList.remove("active");
-  tabContentStyle.style.display = "none";
-  tabContentSyntax.style.display = "block";
-});
+const tabs = ["style", "motion", "syntax"].map((name) => ({
+  button: document.getElementById(`tab-btn-${name}`) as HTMLButtonElement,
+  content: document.getElementById(`tab-content-${name}`) as HTMLElement,
+}));
+for (const tab of tabs) {
+  tab.button.addEventListener("click", () => {
+    for (const { button, content } of tabs) {
+      button.classList.toggle("active", button === tab.button);
+      content.style.display = button === tab.button ? "block" : "none";
+    }
+  });
+}
 
 // Load sample / clear
 btnLoadSample?.addEventListener("click", () => {
@@ -968,12 +1024,14 @@ btnSave?.addEventListener("click", async () => {
   if (!pipelineConnected || !account || account.articleThemeStandalone) return;
   const { structure, ...theme } = readStyleControls();
   const { headerImageUrl: _headerImageUrl, ...savedStructure } = structure;
+  // 服务端按字段合并，已移除的动效要显式写 null 才会删掉旧值。
+  const removedMotion = Object.fromEntries(MOTION_KEYS.filter((key) => account.theme.structure?.[key] && !structure[key]).map((key) => [key, null]));
   const payload = {
     account: currentAccount,
     ...theme,
     syntaxPresets: { ...currentSyntaxPresets },
     customCss: inputCustomCss.value,
-    structure: savedStructure,
+    structure: { ...savedStructure, ...removedMotion },
   };
 
   try {
@@ -999,15 +1057,18 @@ btnSave?.addEventListener("click", async () => {
 btnExportConfig?.addEventListener("click", () => {
   const account = accounts[currentAccount];
   if (!account) return;
+  const base = imported?.config;
   const styleConfig: StandaloneStyleConfig = {
     schemaVersion: 1,
     engineVersion: 1,
-    id: standaloneThemeName || "wechat-style",
-    name: "myno WeChat 排版配置",
-    version: "1.0.0",
-    ...readStyleControls(),
-    syntaxPresets: { ...currentSyntaxPresets },
-    css: [account.articleThemeCss, inputCustomCss.value].filter(Boolean).join("\n\n"),
+    id: base?.id || "wechat-style",
+    name: base?.name || "myno WeChat 排版配置",
+    version: base?.version || "1.0.0",
+    ...(base?.description === undefined ? {} : { description: base.description }),
+    // 导入的配置以原文件为底稿，没改动的字段原样写回。
+    ...(imported ? overlayControls(imported.config, imported.baseline) : readStyleControls()),
+    ...(base && !base.syntaxPresets && !Object.keys(currentSyntaxPresets).length ? {} : { syntaxPresets: { ...currentSyntaxPresets } }),
+    css: readCustomCss(),
   };
 
   const { url, filename } = exportStyleConfigBlob(styleConfig);
@@ -1016,7 +1077,10 @@ btnExportConfig?.addEventListener("click", () => {
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("已导出独立排版文件，CLI 使用 --article-theme 引用该文件", "success");
+  const pending = motionPanel.pendingCount();
+  showToast(pending
+    ? `已导出；有 ${pending} 处动效内容未填好，导出的是上一次有效的内容`
+    : "已导出独立排版文件，CLI 使用 --article-theme 引用该文件", pending ? "info" : "success");
 });
 
 // Import Config (wechat-style.json)
@@ -1036,45 +1100,12 @@ fileImportConfig?.addEventListener("change", () => {
       return;
     }
     const cfg = result.config;
-    standaloneThemeName = cfg.id || file.name.replace(/\.json$/i, "");
-
-    // Apply values to UI
-    if (cfg.exportTheme.bodyFontSize) {
-      const fs = cfg.exportTheme.bodyFontSize.replace(/px$/, "");
-      inputFontSize.value = fs;
-      valFontSize.textContent = `${fs}px`;
-      syncSegmentedState("seg-font-size", fs);
-    }
-    if (cfg.exportTheme.bodyLineHeight) {
-      inputLineHeight.value = cfg.exportTheme.bodyLineHeight;
-      valLineHeight.textContent = cfg.exportTheme.bodyLineHeight;
-      syncSegmentedState("seg-line-height", cfg.exportTheme.bodyLineHeight);
-    }
-    if (cfg.exportTheme.primaryColor || cfg.editorVars["--brand"]) {
-      const brand = cfg.exportTheme.primaryColor || cfg.editorVars["--brand"];
-      pickerBrandColor.value = hexBrandColor.value = brand;
-      syncSwatchActiveState(brand);
-    }
-    if (cfg.exportTheme.bodyColor || cfg.editorVars["--text"]) {
-      pickerTextColor.value = hexTextColor.value = cfg.exportTheme.bodyColor || cfg.editorVars["--text"];
-    }
-    if (cfg.exportTheme.h2Color) pickerH2Color.value = hexH2Color.value = cfg.exportTheme.h2Color;
-    if (cfg.exportTheme.h3Color) pickerH3Color.value = hexH3Color.value = cfg.exportTheme.h3Color;
-    if (cfg.exportTheme.blockquoteBorderColor) pickerQuoteColor.value = hexQuoteColor.value = cfg.exportTheme.blockquoteBorderColor;
-    if (cfg.exportTheme.dividerColor) pickerDividerColor.value = hexDividerColor.value = cfg.exportTheme.dividerColor;
-
-    if (cfg.syntaxPresets) {
-      currentSyntaxPresets = { ...cfg.syntaxPresets };
-      if (currentSyntaxPresets.h2) syncPillActiveState("seg-h2-preset", currentSyntaxPresets.h2);
-    }
-    if (cfg.structure) {
-      switchNumberedHeadings.checked = Boolean(cfg.structure.numberedHeadings);
-      inputHeadingLabel.value = cfg.structure.headingLabel || "";
-      inputQuoteLabel.value = cfg.structure.quoteLabel || "";
-    }
-    if (cfg.css) {
-      inputCustomCss.value = cfg.css;
-    }
+    cfg.id ||= file.name.replace(/\.json$/i, "");
+    const resolved = normalizeStyleConfig(cfg as Parameters<typeof normalizeStyleConfig>[0]);
+    currentSyntaxPresets = { ...cfg.syntaxPresets };
+    applyThemeToControls(resolved, cfg.css ?? "");
+    // 读回控件的实际值：超出滑杆范围或步长的数字会被浏览器取整，这里不算用户改动。
+    imported = { config: cfg, baseline: readControlValues(), cssText: inputCustomCss.value };
 
     configModeBadge.textContent = `独立配置: ${file.name}`;
     configModeBadge.className = "badge badge-primary";
@@ -1082,6 +1113,8 @@ fileImportConfig?.addEventListener("change", () => {
     scheduleRender(20);
   };
   reader.readAsText(file);
+  // 允许连续导入同一个文件。
+  fileImportConfig.value = "";
 });
 
 // Copy to WeChat

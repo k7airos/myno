@@ -82,6 +82,13 @@ describe("myno config manager", () => {
     expect(result.config.editorVars["--brand"]).toBe("#123456");
   });
 
+  test("keeps every declared field when a style file is imported and exported again", () => {
+    const base = { schemaVersion: 1, engineVersion: 1, id: "old", name: "旧主题", version: "2.3.1", editorVars: { "--brand": "#0F766E" }, exportTheme: { footerText: "署名" }, css: "" };
+    const legacy = { ...base, structure: { numberedHeadings: true, headerImage: null, calloutPresets: { tip: { title: "建议" } } } };
+    const animated = { ...base, syntaxPresets: {}, structure: { quoteMotion: { variant: "scan-bar", enabled: false }, easterEgg: { cards: [{ text: "一" }, { text: "二" }] } } };
+    for (const source of [legacy, animated]) expect(parseStyleConfig(JSON.stringify(source))).toEqual({ ok: true, config: source } as never);
+  });
+
   test("rejects non-plain-object shapes and prototype-pollution keys", () => {
     expect(parseStyleConfig("[]").ok).toBe(false);
     expect(parseStyleConfig("null").ok).toBe(false);

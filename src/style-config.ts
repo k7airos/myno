@@ -22,6 +22,10 @@ export {
   getWechatPreviewTheme,
   getWechatPreviewStyleName,
 };
+export { BRAND_PLACEHOLDER, MOTION_KEYS, MOTION_PRESETS, MOTION_SPEC, applyMotionPreset, matchMotionPreset, measureTextUnits } from "./studio/motion/index";
+export type {
+  EasterEggCard, EasterEggConfig, HeaderBannerConfig, HeadingBadgeConfig, MotionDividerConfig, MotionField, MotionPreset, MotionStructure, QuoteMotionConfig,
+} from "./studio/motion/index";
 export type { StandaloneStyleConfig, StylePack, ColorPalette, WechatExportTheme };
 
 /** 宿主只传排版数据；账号、网络与正文由宿主保管。 */

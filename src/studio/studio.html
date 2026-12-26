@@ -66,7 +66,8 @@
     <aside class="panel left-panel">
       <nav class="tab-nav">
         <button id="tab-btn-style" class="tab-btn active">🎨 排版风格</button>
-        <button id="tab-btn-syntax" class="tab-btn">🧩 组件库与语法</button>
+        <button id="tab-btn-motion" class="tab-btn">🎬 动效与交互</button>
+        <button id="tab-btn-syntax" class="tab-btn">🧩 组件与语法</button>
       </nav>
 
       <!-- Tab 1: Style Tuning -->
@@ -265,7 +266,25 @@
         </details>
       </div>
 
-      <!-- Tab 2: Syntax & Components Cheatsheet -->
+      <!-- Tab 2: Motion & Interaction (populated by motion-panel.ts from MOTION_SPEC) -->
+      <div id="tab-content-motion" class="tab-content" style="display: none;">
+        <section class="config-section">
+          <div class="section-title">
+            <span>🎬 动效套装 (一键套用)</span>
+            <span id="motion-preset-state" class="badge badge-subtle"></span>
+          </div>
+          <div id="motion-presets-grid" class="style-packs-grid"></div>
+          <div class="form-hint">套用后在右侧预览里点一点、双击试试；你写过的文案会保留。</div>
+        </section>
+        <section class="config-section">
+          <div class="section-title">
+            <span>🧷 单项调整</span>
+          </div>
+          <div id="motion-component-list"></div>
+        </section>
+      </div>
+
+      <!-- Tab 3: Syntax & Components Cheatsheet -->
       <div id="tab-content-syntax" class="tab-content" style="display: none;">
         <div class="syntax-guide-intro">
           <span>💡 提示：在中间编辑器中，输入 <code>/</code> 即可快速唤起微信专属组件菜单！</span>

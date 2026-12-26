@@ -71,6 +71,11 @@ export interface ArticleStructure {
   quoteLabel?: string;
   headerImageUrl?: string | null;
   calloutPresets?: Record<string, { title?: string; icon?: string }>;
+  headerBanner?: HeaderBannerConfig;
+  headingBadge?: HeadingBadgeConfig;
+  motionDivider?: MotionDividerConfig;
+  quoteMotion?: QuoteMotionConfig;
+  easterEgg?: EasterEggConfig;
 }
 ```
 
@@ -81,6 +86,17 @@ export interface ArticleStructure {
 | `quoteLabel` | `string?` | 为每个引用块前置标签行 |
 | `headerImageUrl` | `string \| null?` | 在文章顶部插入头图；导出时必须通过安全图片 URL 校验 |
 | `calloutPresets` | `Record<string, { title?: string; icon?: string }>?` | 按类型（`note` / `tip` / `important` / `warning` / `caution`）覆写提示卡片默认图标与标题 |
+| `headerBanner` | `HeaderBannerConfig?` | 页首名片横幅，`brand` 必填 |
+| `headingBadge` | `HeadingBadgeConfig?` | 将 H2 编号画成动态徽章，需 `numberedHeadings: true` |
+| `motionDivider` | `MotionDividerConfig?` | 将 `---` 画成动效分割线 |
+| `quoteMotion` | `QuoteMotionConfig?` | 引用标签与提示卡标题旁的小图标 |
+| `easterEgg` | `EasterEggConfig?` | 文末彩蛋条，`cards` 必填 2–6 张 |
+
+五个动效组件由 `src/studio/motion/` 生成内联 SVG + SMIL。`spec.ts` 的 `MOTION_SPEC` 是字段、默认值和上下限的唯一来源，渲染、导入校验和 Studio 控件都从它读取；套装在 `presets.ts`。两者经 `@akairos/myno/style-config` 导出。
+
+- 公众号会剥掉脚本、样式表和所有 `id`，因此状态切换只用事件冒泡、`visibility` 继承和 `begin="click"`；新增动效时不要引入 `id`、`url(#…)` 或 `begin="other.click"`。
+- 动效标记在正文清理之后写入，正文中的 SVG 仍全部丢弃。配置文字一律转义，颜色只接受 `#RGB` / `#RRGGBB`。
+- Studio 编辑器内仍显示普通编号和分割线，动效只出现在右侧预览与导出结果里。
 
 ---
 

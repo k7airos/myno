@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add five declarative motion components under `structure`: `headerBanner`, `headingBadge`, `motionDivider`, `quoteMotion` and `easterEgg`. They render as inline SVG + SMIL without scripts, stylesheets, `foreignObject` or ids, follow the theme colors, and leave themes that do not use them byte-for-byte unchanged.
+- Add motion presets (`geek-terminal`, `editorial-calm`, `playful-egg`, `minimal-pulse`, `off`) and the field spec to `style-config` as `MOTION_PRESETS`, `MOTION_SPEC` and helpers.
+- Add a "动效与交互" panel to Studio with preset cards, per-component controls, length hints and clickable preview.
+- Keep every field of an imported style file when exporting it again; only controls the user changed are written.
+
 ## v0.4.7
 
 - Declare standard `text-size-adjust: 100%` next to the `-webkit-` form so DOM implementations that drop vendor-prefixed properties export the same article root style as Chrome.
